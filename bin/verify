@@ -222,14 +222,20 @@ def consumer_script(require_spelling, const_name)
   <<~RUBY
     require "#{require_spelling}"
     puts "version=\#{#{const_name}::VERSION}"
-    puts "ascii=\#{#{const_name}.label("ruby")}"
-    puts "unicode=\#{#{const_name}.label("ルビー ruby")}"
-    puts "tags=\#{#{const_name}.join_tags(["ruby", "", "ルビー", nil, "native"])}"
+    mailer = #{const_name}::Double.new("mailer")
+    mailer.expect(:deliver, with: ["a@example.com"], returns: :ok, times: 1)
+    puts "deliver=\#{mailer.deliver("a@example.com")}"
+    puts "verified=\#{mailer.verify!}"
+    puts "received=\#{mailer.received?(:deliver, with: ["a@example.com"])}"
+    iface = #{const_name}.interface(:ping)
+    d = iface.double("net")
+    d.stub(:ping, returns: :pong)
+    puts "ping=\#{d.ping}"
     begin
-      #{const_name}.label("   ")
-      puts "blank_error=missed"
-    rescue ArgumentError => e
-      puts "blank_error=\#{e.message}"
+      d.stub(:other, returns: 1)
+      puts "iface_err=missed"
+    rescue #{const_name}::InterfaceError
+      puts "iface_err=raised"
     end
   RUBY
 end
@@ -272,7 +278,6 @@ else
   diff_msg = "CRuby direct test output mismatch: #{CompatReport.first_diff_line(expected_out, cruby_out)}"
   $behavior_checks << { "name" => "cruby-direct-test", "status" => "fail", "detail" => diff_msg }
   if options[:report_path]
-    # Keep running compile & load checks so the report separates compile/load from behavior.
     behavioral_failures << diff_msg
   else
     fail_verify("CRuby direct test output mismatch!\nExpected:\n#{expected_out}\nActual:\n#{cruby_out}", options:)
@@ -395,10 +400,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     ver = #{pkg[:const_name]}::VERSION
     raise "Expected version #{pkg[:version]}, got \#{ver}" unless ver == "#{pkg[:version]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:require_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY
@@ -412,10 +417,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     require "bundler/setup"
     require "#{pkg[:require_name]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:gem_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY
