@@ -2,34 +2,23 @@
 # strict: true
 
 require_relative "spin_mock/version"
+require_relative "spin_mock/errors"
+require_relative "spin_mock/matchers"
+require_relative "spin_mock/call_record"
+require_relative "spin_mock/stub_rule"
+require_relative "spin_mock/expectation"
+require_relative "spin_mock/interface"
+require_relative "spin_mock/registry"
+require_relative "spin_mock/double"
+require_relative "spin_mock/spy"
 
+# Explicit test doubles, spies, and expectations for CRuby and Spinel.
 module SpinMock
-  @init_count = (@init_count || 0) + 1
-
-  def self.init_count = @init_count
-
-  # Format a trimmed label with an exclamation mark.
-  # Raises ArgumentError when the input is nil or blank.
-  def self.label(name)
-    raise ArgumentError, "name must be a non-empty String" unless name.is_a?(String)
-
-    trimmed = name.strip
-    raise ArgumentError, "name must not be blank" if trimmed.empty?
-
-    trimmed.upcase + "!"
-  end
-
-  # Join non-empty tokens with a separator while preserving Unicode characters.
-  def self.join_tags(tags, separator = " · ")
-    raise ArgumentError, "tags must be an Array" unless tags.is_a?(Array)
-
-    cleaned = []
-    tags.each do |tag|
-      next if tag.nil?
-
-      text = tag.to_s.strip # strict: allow a tag may be any object
-      cleaned << text unless text.empty?
-    end
-    cleaned.join(separator)
-  end
+  def self.double(name = "double", interface: nil) = Double.new(name, interface:)
+  def self.spy(target, name: nil, interface: nil) = Spy.new(target, name:, interface:)
+  def self.interface(*method_names) = Interface.new(method_names)
+  def self.anything = Matchers::ANYTHING
+  def self.kind_of(klass) = KindOfMatcher.new(klass)
+  def self.hash_including(expected) = HashIncludingMatcher.new(expected)
+  def self.satisfying(description = nil, &) = PredicateMatcher.new(description, &)
 end

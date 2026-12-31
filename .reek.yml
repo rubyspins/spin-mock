@@ -1,3 +1,13 @@
 # Added to the rules of spin-lint.
 exclude_paths:
   - bin/support
+
+detectors:
+  LongParameterList:
+    max_params: 10
+  BooleanParameter:
+    enabled: false
+  MissingSafeMethod:
+    enabled: false
+  ManualDispatch:
+    enabled: false
