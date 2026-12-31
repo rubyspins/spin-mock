@@ -2,6 +2,7 @@
 # strict: true
 
 require_relative "registry"
+require_relative "reserved"
 
 module SpinMock
   # Spy wrapper that delegates to a real collaborator while recording calls and verifying expectations.
@@ -16,6 +17,7 @@ module SpinMock
     def __spin_mock_target__ = @target
 
     def stub(method_name, with: nil, kwargs: nil, returns: UNSET, returns_sequence: nil, raises: nil, &)
+      Reserved.check!(method_name) if instance_of?(Spy)
       @state.add_stub(method_name, with:, kwargs:, returns:, returns_sequence:, raises:, &)
       self
     end
@@ -33,6 +35,7 @@ module SpinMock
       never: false,
       &block
     )
+      Reserved.check!(method_name) if instance_of?(Spy)
       @state.add_expectation(method_name, with:, kwargs:, times:, at_least:, at_most:, never:)
       has_action = !returns.equal?(UNSET) || !returns_sequence.nil? || !raises.nil? || block_given?
       @state.add_stub(method_name, with:, kwargs:, returns:, returns_sequence:, raises:, &block) if has_action
@@ -52,7 +55,8 @@ module SpinMock
 
     # Direct invocation entrypoint for static typed spy wrappers avoiding method_missing.
     def __spin_mock_invoke__(method_name, args = [], kwargs = {}, &)
-      sym = @state.validate_method!(method_name)
+      sym = method_name.to_s.to_sym # strict: allow Symbol or String method name
+      @state.check_call!(sym, args, kwargs)
       rule = @state.find_stub(sym, args, kwargs)
       @state.execute_and_record(sym, args, kwargs) do
         rule.nil? ? invoke_target(sym, args, kwargs, &) : rule.execute(args, kwargs, &)

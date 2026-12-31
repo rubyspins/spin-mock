@@ -20,12 +20,36 @@ module SpinMock
       @stubs = []
       @expectations = []
       @calls = []
+      @refused = []
     end
 
     def validate_method!(method_name)
       sym = normalize_method_name(method_name)
       @interface&.check_method!(sym, @label)
       sym
+    end
+
+    # Keeps a call that nothing allows, and gives the message to raise with. The code under test
+    # may rescue the error: verify! fails all the same.
+    def refuse_call(method_name, args, kwargs, message)
+      record_call(method_name, args, kwargs, raised_error: UnexpectedCallError.new(message))
+      @lock.synchronize { @refused << Matchers.format_call(method_name, args, kwargs) }
+      message
+    end
+
+    # Refuses a call that the interface does not declare.
+    def check_call!(method_name, args, kwargs)
+      declared = @interface
+      return nil if declared.nil? || declared.allows?(method_name)
+
+      raise InterfaceError, refuse_call(method_name, args, kwargs, declared.refusal(method_name, @label))
+    end
+
+    # What an expectation without an answer of its own falls back to: nil, after every other stub.
+    def add_fallback(method_name, with: nil, kwargs: nil)
+      rule = StubRule.new(pattern: build_pattern(method_name, with, kwargs))
+      @lock.synchronize { @stubs.unshift(rule) }
+      rule
     end
 
     def add_stub(method_name, with: nil, kwargs: nil, returns: UNSET, returns_sequence: nil, raises: nil, &block)
@@ -43,14 +67,14 @@ module SpinMock
     end
 
     def find_stub(method_name, args, kwargs)
-      @lock.synchronize do
-        idx = @stubs.length - 1
-        while idx >= 0
-          rule = @stubs[idx]
-          return rule if rule.is_a?(StubRule) && rule.matches?(method_name, args, kwargs) # strict: allow boxed Array[StubRule]
+      # Outside the lock: a matcher block may itself use the double.
+      rules = @lock.synchronize { @stubs.dup }
+      idx = rules.length - 1
+      while idx >= 0
+        rule = rules[idx]
+        return rule if rule.is_a?(StubRule) && rule.matches?(method_name, args, kwargs) # strict: allow boxed Array[StubRule]
 
-          idx -= 1
-        end
+        idx -= 1
       end
       nil
     end
@@ -65,7 +89,7 @@ module SpinMock
       value = yield
       record_call(sym, args, kwargs, return_value: value)
       value
-    rescue StandardError => e
+    rescue StandardError, ScriptError => e # NotImplementedError is a ScriptError
       record_call(sym, args, kwargs, raised_error: e)
       raise
     end
@@ -115,6 +139,7 @@ module SpinMock
         @stubs.clear
         @expectations.clear
         @calls.clear
+        @refused.clear
       end
       nil
     end
@@ -162,10 +187,8 @@ module SpinMock
 
     def count_received(sym, with, kwargs)
       count = 0
-      @lock.synchronize do
-        @calls.each do |rec|
-          count += 1 if rec.is_a?(CallRecord) && rec.matches?(sym, with:, kwargs:) # strict: allow boxed Array[CallRecord]
-        end
+      calls(sym).each do |rec|
+        count += 1 if rec.is_a?(CallRecord) && rec.matches?(sym, with:, kwargs:) # strict: allow boxed Array[CallRecord]
       end
       count
     end
@@ -177,14 +200,14 @@ module SpinMock
 
     def collect_failures
       failures = []
-      @lock.synchronize do
-        @expectations.each do |exp|
-          next unless exp.is_a?(Expectation) # strict: allow boxed Array[Expectation]
+      recorded = calls
+      @lock.synchronize { @expectations.dup }.each do |exp|
+        next unless exp.is_a?(Expectation) # strict: allow boxed Array[Expectation]
 
-          msg = exp.failure_message(@calls)
-          failures << msg.to_s unless msg.nil?
-        end
+        msg = exp.failure_message(recorded)
+        failures << msg.to_s unless msg.nil?
       end
+      @lock.synchronize { @refused.dup }.each { |call| failures << "unexpected call #{call}" }
       failures
     end
 

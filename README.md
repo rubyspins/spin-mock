@@ -56,7 +56,9 @@ api.expect(
 api.expect(:delete_all, never: true)
 ```
 
-Matchers: exact equality, `SpinMock.anything`, `SpinMock.kind_of(Class)`, `SpinMock.hash_including(...)`, `SpinMock.satisfying("desc") { |x| ... }`, and plain lambdas.
+A call that nothing allows raises `UnexpectedCallError`. `verify!` fails as well, so it is noticed when the code under test rescues errors. `expect` without `returns:` keeps the answer of an earlier `stub`, or answers nil.
+
+Matchers: exact equality, `SpinMock.anything`, `SpinMock.kind_of(Class)`, `SpinMock.hash_including(...)`, `SpinMock.satisfying("desc") { |x| ... }`, and plain lambdas. They also work inside an Array or a Hash.
 
 ### Interfaces and spies
 
@@ -77,9 +79,13 @@ class FakeMailer < SpinMock::Double
 end
 ```
 
+Methods that every object has, such as `send`, `then`, `display` or `hash`, never reach a stub, so stubbing one raises `ArgumentError`. Define it in a subclass as above. An interface checks names, not arguments.
+
 ## Spinel notes
 
 Spinel refuses runtime `Class.new { define_method(...) }` closures capturing outer locals, so `SpinMock.interface(:deliver, :ping)` returns a concrete `SpinMock::Interface` value object rather than generating dynamic classes. Both `SpinMock::Double` and `SpinMock::Spy` compile directly on Spinel (including keyword arguments and blocks), and static subclasses using `__spin_mock_invoke__` avoid `method_missing` altogether.
+
+Known problem in Spinel 2026.12.22.1: doubles fail with an undefined `execute_and_record` in a program that names `instance_variable_get` or a method like it.
 
 ## Not supported
 

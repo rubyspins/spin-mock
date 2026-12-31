@@ -2,6 +2,7 @@
 # strict: true
 
 require_relative "registry"
+require_relative "reserved"
 
 module SpinMock
   # Explicit injectable test double with stubs, expectations, and call recording.
@@ -14,6 +15,7 @@ module SpinMock
     end
 
     def stub(method_name, with: nil, kwargs: nil, returns: UNSET, returns_sequence: nil, raises: nil, &)
+      Reserved.check!(method_name) if instance_of?(Double)
       @state.add_stub(method_name, with:, kwargs:, returns:, returns_sequence:, raises:, &)
       self
     end
@@ -31,9 +33,14 @@ module SpinMock
       never: false,
       &block
     )
+      Reserved.check!(method_name) if instance_of?(Double)
       @state.add_expectation(method_name, with:, kwargs:, times:, at_least:, at_most:, never:)
       has_action = !returns.equal?(UNSET) || !returns_sequence.nil? || !raises.nil? || block_given?
-      @state.add_stub(method_name, with:, kwargs:, returns:, returns_sequence:, raises:, &block) if has_action || !never
+      if has_action
+        @state.add_stub(method_name, with:, kwargs:, returns:, returns_sequence:, raises:, &block)
+      elsif !never
+        @state.add_fallback(method_name, with:, kwargs:)
+      end
       self
     end
 
@@ -50,9 +57,10 @@ module SpinMock
 
     # Direct invocation entrypoint for static typed subclasses avoiding method_missing.
     def __spin_mock_invoke__(method_name, args = [], kwargs = {}, &)
-      sym = @state.validate_method!(method_name)
+      sym = method_name.to_s.to_sym # strict: allow Symbol or String method name
+      @state.check_call!(sym, args, kwargs)
       rule = @state.find_stub(sym, args, kwargs)
-      raise UnexpectedCallError, @state.format_unexpected_call(sym, args, kwargs) if rule.nil?
+      raise UnexpectedCallError, @state.refuse_call(sym, args, kwargs, @state.format_unexpected_call(sym, args, kwargs)) if rule.nil?
 
       @state.execute_and_record(sym, args, kwargs) { rule.execute(args, kwargs, &) }
     end

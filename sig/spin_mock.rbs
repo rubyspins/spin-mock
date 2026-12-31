@@ -76,6 +76,7 @@ module SpinMock
 
     def self.matcher_object?: (untyped value) -> bool
     def self.value_matches?: (untyped expected, untyped actual) -> bool
+    def self.parts_match?: (untyped expected, untyped actual) -> bool
     def self.args_match?: (Array[untyped]? expected_args, Array[untyped] actual_args) -> bool
     def self.kwargs_match?: (untyped expected_kwargs, Hash[untyped, untyped] actual_kwargs) -> bool
     def self.format_value: (untyped value) -> String
@@ -101,7 +102,7 @@ module SpinMock
       args: Array[untyped],
       kwargs: Hash[untyped, untyped],
       ?return_value: untyped,
-      ?raised_error: Exception?
+      ?raised_error: untyped
     ) -> void
     def matches?: (Symbol method_name, ?with: Array[untyped]?, ?kwargs: untyped) -> bool
     def describe: () -> String
@@ -178,6 +179,7 @@ module SpinMock
 
     def initialize: (Array[Symbol | String] method_names) -> void
     def allows?: (Symbol | String method_name) -> bool
+    def refusal: (Symbol method_name, String label) -> String
     def check_method!: (Symbol | String method_name, String label) -> Symbol
     def verify_target!: (untyped target, String label) -> nil
     def double: (?String name) -> Double
@@ -188,7 +190,14 @@ module SpinMock
     def normalize_names: (Array[Symbol | String] raw) -> Array[Symbol]
   end
 
+  module Reserved
+    NAMES: Array[String]
+
+    def self.check!: (Symbol | String method_name) -> nil
+  end
+
   class MockState
+    @refused: Array[String]
     @interface: Interface?
 
     attr_reader label: String
@@ -219,11 +228,14 @@ module SpinMock
       Array[untyped] args,
       Hash[untyped, untyped] kwargs,
       ?return_value: untyped,
-      ?raised_error: Exception?
+      ?raised_error: untyped
     ) -> CallRecord
     def execute_and_record: (Symbol sym, Array[untyped] args, Hash[untyped, untyped] kwargs) { () -> untyped } -> untyped
     def calls: (?Symbol | String | nil method_name) -> Array[CallRecord]
     def received?: (Symbol | String method_name, ?with: Array[untyped]?, ?kwargs: untyped, ?times: Integer?) -> bool
+    def check_call!: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> nil
+    def refuse_call: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs, String message) -> String
+    def add_fallback: (Symbol | String method_name, ?with: Array[untyped]?, ?kwargs: untyped) -> StubRule
     def knows_method?: (Symbol | String method_name) -> bool
     def verify!: () -> bool
     def reset!: () -> nil

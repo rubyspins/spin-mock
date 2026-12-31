@@ -22,9 +22,10 @@ module SpinMock
       sym = method_name.to_s.to_sym # strict: allow Symbol or String method name
       return sym if @method_names.include?(sym)
 
-      allowed = @method_names.map { |m| ":#{m}" }.join(", ")
-      raise InterfaceError, "#{label} does not declare :#{sym} (allowed: #{allowed})"
+      raise InterfaceError, refusal(sym, label)
     end
+
+    def refusal(method_name, label) = "#{label} does not declare :#{method_name} (allowed: #{@method_names.map { |name| ":#{name}" }.join(", ")})"
 
     def verify_target!(target, label)
       @method_names.each do |sym|

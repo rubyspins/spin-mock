@@ -159,3 +159,64 @@ puts "guard_never_times=#{refusal { SpinMock.double.expect(:a, never: true, time
 puts "guard_kind_of=#{refusal { SpinMock.kind_of("not-a-class") }}"
 puts "guard_hash_inc=#{refusal { SpinMock.hash_including([1]) }}"
 puts "guard_seq_empty=#{refusal { SpinMock.double.stub(:a, returns_sequence: []) }}"
+
+# 9. A call that nothing allows fails verify!, even when the code under test rescues the error
+def rescuing
+  yield
+rescue StandardError
+  "rescued"
+end
+
+def failure(mock)
+  mock.verify!
+  "missed"
+rescue SpinMock::ExpectationError => e
+  e.message.lines.map(&:strip).join(" / ")
+end
+
+guarded = SpinMock.double("db")
+guarded.expect(:drop, never: true)
+puts "never_rescued=#{rescuing { guarded.drop(1) }} #{failure(guarded)}"
+strict_iface = MailerInterface.double("iface")
+puts "undeclared_rescued=#{rescuing { strict_iface.typo(2) }} #{failure(strict_iface)}"
+guarded.reset!
+puts "reset_forgets=#{guarded.verify!}"
+
+# 10. An expectation without an answer keeps the stub's; NotImplementedError is recorded
+kept = SpinMock.double("kept")
+kept.stub(:go, returns: "value")
+kept.expect(:go, times: 1)
+kept.expect(:quiet)
+kept.expect(:later, raises: NotImplementedError)
+begin
+  kept.later
+rescue NotImplementedError => e
+  puts "later=#{e.class}"
+end
+puts "expect_keeps_stub=#{kept.go} fallback=#{kept.quiet.inspect} verify=#{kept.verify!}"
+
+# 11. Matchers inside arrays and hashes, a Proc as the argument itself, and a matcher that uses the double
+nested = SpinMock.double("nested")
+nested.stub(:list, with: [[1, SpinMock.anything]], returns: "list")
+nested.stub(:opts, with: [{ a: SpinMock.kind_of(Integer) }], returns: "opts")
+puts "nested=#{nested.list([1, 2])} #{nested.opts({ a: 5 })} #{refusal { nested.opts({ a: "x" }) }}"
+asked = 0
+callback = lambda do |_value|
+  asked += 1
+  false
+end
+nested.stub(:each_row, with: [callback], returns: "same proc")
+puts "proc_argument=#{nested.each_row(callback)} asked=#{asked}"
+nested.stub(:first_call, with: [SpinMock.satisfying("first") { |_v| nested.calls(:first_call).empty? }], returns: "first")
+puts "matcher_uses_double=#{nested.first_call(1)}"
+
+# 12. Methods that every object has can't be stubbed, unless a subclass defines them
+class RequestDouble < SpinMock::Double
+  def display = __spin_mock_invoke__(:display)
+end
+puts "reserved=#{refusal { SpinMock.double.stub(:then, returns: "later") }}"
+puts "reserved_spy=#{refusal { SpinMock::Spy.new(real_repo).expect(:hash) }}"
+shown = RequestDouble.new("request")
+shown.stub(:display, returns: "shown")
+puts "subclass=#{shown.display}"
+puts "kernel_names=#{SpinMock.double.stub(:open, returns: "opened").open("x")}"

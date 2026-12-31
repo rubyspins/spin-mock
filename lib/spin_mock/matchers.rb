@@ -97,14 +97,21 @@ module SpinMock
     end
 
     def self.value_matches?(expected, actual)
-      if matcher_object?(expected)
-        expected.match?(actual) # strict: allow matcher object dispatch
-      elsif expected.is_a?(Proc)
-        expected.call(actual) ? true : false # strict: allow user predicate lambda
-      else
-        actual == expected # strict: allow arbitrary argument equality
-      end
+      return true if actual.equal?(expected) # a Proc that is itself the argument is not asked
+      return expected.match?(actual) if matcher_object?(expected) # strict: allow matcher object dispatch
+      return expected.call(actual) ? true : false if expected.is_a?(Proc) # strict: allow user predicate lambda
+
+      parts_match?(expected, actual)
     end
+
+    # Looks inside an Array or a Hash, so that a matcher may stand for one of their values.
+    def self.parts_match?(expected, actual)
+      return args_match?(expected, actual) if expected.is_a?(Array) && actual.is_a?(Array)
+      return kwargs_match?(expected, actual) if expected.is_a?(Hash) && actual.is_a?(Hash)
+
+      actual == expected # strict: allow arbitrary argument equality
+    end
+    private_class_method :parts_match?
 
     def self.args_match?(expected_args, actual_args)
       return true if expected_args.nil?
@@ -125,7 +132,7 @@ module SpinMock
       return false unless expected_kwargs.is_a?(Hash)
       return false unless expected_kwargs.length == actual_kwargs.length # strict: allow validated Hash length
 
-      expected_kwargs.all? do |key, exp_val|
+      expected_kwargs.all? do |key, exp_val| # strict: allow validated Hash
         actual_kwargs.key?(key) && value_matches?(exp_val, actual_kwargs[key]) # strict: allow arbitrary keyword values
       end
     end

@@ -47,3 +47,15 @@ guard_never_times=ArgumentError: cannot combine never: true with times:
 guard_kind_of=ArgumentError: kind_of expects a Class or Module
 guard_hash_inc=ArgumentError: hash_including expects a Hash
 guard_seq_empty=ArgumentError: returns_sequence must be a non-empty Array
+never_rescued=rescued Expectations failed on Double(db): / - expected drop(<any>) never (0 times), got 1 time / - unexpected call drop(1) / Actual calls: / - drop(1)
+undeclared_rescued=rescued Expectations failed on Double(iface): / - unexpected call typo(2) / Actual calls: / - typo(2)
+reset_forgets=true
+later=NotImplementedError
+expect_keeps_stub=value fallback=nil verify=true
+nested=list opts SpinMock::UnexpectedCallError: Unexpected call on Double(nested): opts({:a => "x"})
+proc_argument=same proc asked=0
+matcher_uses_double=first
+reserved=ArgumentError: then is a method of every double, so a stub would never be called: define it in a subclass with __spin_mock_invoke__
+reserved_spy=ArgumentError: hash is a method of every double, so a stub would never be called: define it in a subclass with __spin_mock_invoke__
+subclass=shown
+kernel_names=opened
