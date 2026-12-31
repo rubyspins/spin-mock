@@ -1,127 +1,94 @@
-# spin-mock
+# SpinMock
 
-A minimal, dependency-free Ruby gem template that works on **CRuby** (via RubyGems and Bundler) and **Spinel** (via `spin` packages and native AOT compilation) from day one.
+Explicit test doubles, spies, argument matchers, and expectations for CRuby and Spinel — a replacement for `mocha` and `minitest-mock` without global monkey-patching.
 
-Built on top of upstream Spinel's library workflow (`spin new mylib --lib`) with RubyGems packaging, dual-spelling `Bundler.require` support, single-initialization checks, and cross-runtime parity verification.
+## Install
 
-## Quick start
-
-### Option A: Create a sibling gem locally
-
-```sh
-./bin/new-gem spin-slug          # Ruby Spins family name
-# or any independent name:
-./bin/new-gem my-library
+```ruby
+# Gemfile
+gem "spin-mock"
 ```
 
-`bin/new-gem` creates a clean sibling directory (`../spin-slug`) without touching this template checkout, copying `.git`, or inheriting credentials.
-
-### Option B: GitHub "Use this template"
-
-After creating your repository from this template and cloning it locally, run the one-time in-place rename:
-
-```sh
-./bin/new-gem --in-place spin-slug
+```toml
+# spin.toml
+[dependencies]
+spin-mock = { git = "https://github.com/rubyspins/spin-mock.git", ref = "v0.1.0" }
 ```
 
-Then update the editable metadata in `spin-slug.gemspec`, `LICENSE`, and this `README.md`.
+## Usage
 
-### Verify both runtimes
+```ruby
+require "spin_mock"
 
-```sh
-./bin/verify
+mailer = SpinMock::Double.new("mailer")
+mailer.stub(:deliver, returns: true)
+mailer.expect(:deliver, with: ["a@example.com"], returns: :ok, times: 1)
+
+service = SignupService.new(mailer: mailer)
+service.call("a@example.com")
+
+mailer.verify!
+mailer.received?(:deliver, with: ["a@example.com"]) # => true
+mailer.calls(:deliver).length                        # => 1
 ```
 
-To emit a machine-readable compatibility report (including gem version, source digest, compiler repository and full revision, target, platform, adapter, entry points, commands, separated `compile`/`load`/`behavior`/`unsupported_or_skipped` stages, and outcome):
+### Stubs, sequences, blocks, and errors
 
-```sh
-./bin/verify --spinel-root /path/to/spinel --report build/compat-report.json
-./bin/compat-report check build/compat-report.json --compiler-repo ... --compiler-rev ...
-./bin/compat-report table build/compat-report.json
+```ruby
+clock = SpinMock::Double.new("clock")
+clock.stub(:now) { Time.utc(2026, 12, 30) }
+clock.stub(:next_id, returns_sequence: [1, 2, 3])
+clock.stub(:fail_once, raises: RuntimeError.new("boom"))
 ```
 
-`bin/verify` exits nonzero if any tool is missing, compilation fails, or CRuby and Spinel disagree:
+### Argument matchers and call counts
 
-1. Checks version agreement across `spin.toml`, `lib/spin_mock/version.rb`, and `spin-mock.gemspec`.
-2. Runs `ruby -Ilib test/spin_mock_test.rb` and `spin test` against the committed `test/spin_mock_test.expected` snapshot (never silently regenerating snapshots).
-3. Validates `sig/` with `rbs -I sig validate` and builds the same test with Spinel seeded from it (`--rbs sig --strict-rbs`, C compiled with `-DSP_RBS_CHECK`), against the same snapshot.
-4. Builds and installs the `.gem` into an isolated `GEM_HOME`/`GEM_PATH`, runs `bundle install --local` with a plain `Gemfile` (`gem "spin-mock"`, no `require:` override), asserts `Bundler.require` defines the exact constant and version, and checks both require orders execute initialization exactly once, and checks the installed gem ships `sig/spin_mock.rbs`.
-5. Scaffolds an independent sibling Spinel app (`spin new consumer && spin add spin-mock --path ...`), tests each literal `require` spelling via `spin run`, and compares stdout and exit status against the installed CRuby gem.
-
-### Lint
-
-`bin/lint` checks the code with the shared rules of [spin-lint](https://github.com/rubyspins/spin-lint), and `bin/lint -a` fixes what it safely can.
-
-### Strict mode
-
-`bin/strict` checks the files that say `# strict: true`: nothing in them may fall back to dynamic execution unless `sig/` declares it or a comment gives the reason. It needs Spinel on `PATH`. The [rules](https://github.com/rubyspins/spin-lint#strict-mode) are in spin-lint. To leave strict mode out, remove the comments.
-
-## Package layout (one implementation)
-
-| File | Responsibility |
-| --- | --- |
-| `lib/spin_mock.rb` | Canonical `SpinMock` implementation |
-| `lib/spin_mock/version.rb` | The version alone, so Bundler can read the gemspec before dependencies are installed |
-| `lib/spin-mock.rb` | `require_relative "spin_mock"` for plain `Bundler.require` |
-| `spin-mock.rb` | `require_relative "lib/spin_mock"` for `spin` package default `require "spin-mock"` |
-| `spin_mock.rb` | `require_relative "lib/spin_mock"` for explicit native `require "spin_mock"` |
-| `spin.toml` | Spinel package manifest (`[package]` name and version) |
-| `sig/spin_mock.rbs` | Handwritten RBS signatures for the public API, shipped in the gem |
-| `spin-mock.gemspec` | RubyGems package specification (works before first git commit) |
-| `test/spin_mock_test.rb` | Pure Spinel-compilable parity test (CRuby-only tooling stays in `bin/verify`) |
-
-For single-word gem names without hyphens (for example `mylib`), `bin/new-gem` omits the redundant hyphenated forwarding files automatically.
-
-## Type signatures (RBS)
-
-Every gem made from this template ships handwritten RBS signatures for its public API in `sig/spin_mock.rbs` (`bin/new-gem` renames it with the gem). Editors and type checkers that read RBS pick them up from the installed gem, and `bin/verify` needs the `rbs` gem (`gem install rbs`) to validate them.
-
-Spinel can take them too, with `--rbs`. It trusts a signature and emits native code from it, so a wrong signature is a wrong native program. Build with `--strict-rbs`: it refuses a build where the code contradicts a signature or silently drops one, which a plain `--rbs` build ignores. `-DSP_RBS_CHECK` in the C flags also aborts when a value reaches a signed slot with another type at run time. `bin/verify` builds the parity test that way:
-
-```sh
-spinel --strict-require --rbs sig --strict-rbs --cc="cc -DSP_RBS_CHECK" -I lib test/spin_mock_test.rb -o build/test/spin_mock_test_rbs
+```ruby
+api = SpinMock.double("api")
+api.expect(
+  :request,
+  with: ["POST", SpinMock.hash_including(role: "admin", age: SpinMock.kind_of(Integer))],
+  kwargs: SpinMock.hash_including(retry: true),
+  at_least: 1,
+  at_most: 3,
+  returns: :ok
+)
+api.expect(:delete_all, never: true)
 ```
 
-Conventions, from the Ruby Spins gems that adopted RBS:
+Matchers: exact equality, `SpinMock.anything`, `SpinMock.kind_of(Class)`, `SpinMock.hash_including(...)`, `SpinMock.satisfying("desc") { |x| ... }`, and plain lambdas.
 
-- Write the signature from the code, and change both together. Keep the run-time checks in the code: a signed build still passes nil and values whose type is known only at run time.
-- In Spinel, `untyped` (and a union such as `:a | :b`) pins a slot to a boxed value. An interface (`_Database`) or a generic method (`[T]`) is left to Spinel's own inference. Describe a dependency without signatures by an interface of the methods you call.
-- Where `--strict-rbs` refuses a value that comes out of an untyped source (a database row, a header), convert it at the source (`.to_i`) when the value stays the same, or declare the slot `untyped`.
-- `spinel_rbs_extract sig` prints the seed each signature becomes.
+### Interfaces and spies
 
-## Compatibility & tested revisions
+```ruby
+MailerInterface = SpinMock.interface(:deliver, :ping)
+mailer = MailerInterface.double("mailer") # raises SpinMock::InterfaceError on undeclared methods
 
-Report only verified combinations here. Distinguish upstream `matz/spinel` releases from fork builds.
+spy = SpinMock::Spy.new(real_repo)     # or RepoInterface.spy(real_repo)
+spy.find(1)
+spy.received?(:find, with: [1])        # => true
+```
 
-| Runtime | Revision / tag | OS & arch | Compiler | Verified checks |
-| --- | --- | --- | --- | --- |
-| CRuby | `4.0.10` (`a704b7cd95`) | macOS arm64 | — | Direct test, isolated gem install, `Bundler.require`, dual-order load |
-| Spinel (fork pin) | `2026.11.29+5440` (`2cee0d012074`) | macOS arm64 | Apple clang 17.0.0 | `spin test`, sibling `--path` and `--git` consumer apps |
-| Spinel (upstream release) | `2026.12.22.1` (`955e161b4b8b`) | Linux amd64, macOS arm64 | System `cc` | Configured in `.spinel-version` (verified in CI) |
+For zero-`method_missing` strictly-typed doubles in `# strict: true` code, subclass `SpinMock::Double` and forward to `__spin_mock_invoke__`:
 
-### Upstream Spinel references (pinned to `2026.12.22.1`)
+```ruby
+class FakeMailer < SpinMock::Double
+  def deliver(to) = __spin_mock_invoke__(:deliver, [to])
+end
+```
 
-- [Library workflow (`docs/spin.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/spin.md#starting-a-library)
-- [Limitations (`docs/limitations.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/limitations.md)
-- [`require` resolution (`docs/require.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/require.md)
-- [Upstream contribution guidance (`CONTRIBUTING.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/CONTRIBUTING.md)
+## Spinel notes
 
-### Known gaps
+Spinel refuses runtime `Class.new { define_method(...) }` closures capturing outer locals, so `SpinMock.interface(:deliver, :ping)` returns a concrete `SpinMock::Interface` value object rather than generating dynamic classes. Both `SpinMock::Double` and `SpinMock::Spy` compile directly on Spinel (including keyword arguments and blocks), and static subclasses using `__spin_mock_invoke__` avoid `method_missing` altogether.
 
-- `spin` resolves package root requires relative to the package root, while RubyGems/Bundler resolves from `lib/`. Keeping the thin root and `lib/` forwarding files bridges both worlds with one implementation.
-- Dynamic `require` expressions and runtime `$LOAD_PATH` mutations are unsupported under Spinel AOT (`--strict-require` / `spin build`); keep every `require` literal.
-- Publishing to `spin-index` stays manual.
+## Not supported
 
-## Releasing
+`any_instance.stubs(...)`, runtime monkey-patching onto existing classes (`define_singleton_method` / `alias_method`), and global `Kernel`/`Object` helpers.
 
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it pushes the gem to RubyGems and creates the GitHub release from `CHANGELOG.md`, so the two never drift.
+## Verify
 
-Before the first release:
-
-1. Add a [pending trusted publisher](https://rubygems.org/profile/oidc/pending_trusted_publishers) for the gem: this repository, workflow `release.yml`, no environment.
-2. Set the repository variable `RUBYGEMS_OWNER` to the account ID that page shows: `gh variable set RUBYGEMS_OWNER --body ID`. RubyGems refuses to create a gem without it.
-3. Set the repository's topics on GitHub, so people can find it: `ruby`, `spinel` and two or three words for what the gem does, for example `gh repo edit --add-topic ruby,spinel,cache`.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+```sh
+./bin/verify --index
+./bin/lint
+./bin/strict
+```

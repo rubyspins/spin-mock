@@ -1,23 +1,322 @@
 # Public signatures of SpinMock, written by hand, and shipped in the gem.
-#
-# They describe what the code does, not what we would like it to do: a Spinel build with
-# `--rbs sig` trusts them and emits native code from them, so a wrong signature here is a
-# wrong program there. Keep them in step with lib/: bin/verify validates them with
-# `rbs -I sig validate` and builds the parity test with them under `--strict-rbs` and
-# `-DSP_RBS_CHECK`.
-#
-# A parameter the code checks itself stays typed for its callers, and the check stays in
-# the code: label still raises ArgumentError for nil, which every signed slot accepts.
+# A Spinel build with `--rbs sig` trusts them, so keep them in step with lib/:
+# bin/verify validates them with `rbs -I sig validate` and builds the parity test
+# with `--strict-rbs` and `-DSP_RBS_CHECK`.
 module SpinMock
   VERSION: String
+  UNSET: Object
 
-  # How many times the library body has run (1 once loaded, whatever the require order).
-  def self.init_count: () -> Integer
+  def self.double: (?String name, ?interface: Interface?) -> Double
+  def self.spy: (untyped target, ?name: String?, ?interface: Interface?) -> Spy
+  def self.interface: (*Symbol | String method_names) -> Interface
+  def self.anything: () -> AnythingMatcher
+  def self.kind_of: (untyped klass) -> KindOfMatcher
+  def self.hash_including: (untyped expected) -> HashIncludingMatcher
+  def self.satisfying: (?String? description) { (untyped) -> untyped } -> PredicateMatcher
 
-  # The name trimmed and upcased, with "!". Raises ArgumentError for nil or a blank name.
-  def self.label: (String name) -> String
+  class Error < StandardError
+  end
 
-  # The non-empty tags, trimmed, joined with separator. nil tags are skipped. Raises
-  # ArgumentError unless tags is an Array.
-  def self.join_tags: (Array[untyped] tags, ?String separator) -> String
+  class ExpectationError < Error
+  end
+
+  class UnexpectedCallError < ExpectationError
+  end
+
+  class InterfaceError < Error
+  end
+
+  class AnythingMatcher
+    def match?: (untyped _actual) -> bool
+    def describe: () -> String
+  end
+
+  class KindOfMatcher
+    attr_reader klass: Module
+
+    def initialize: (untyped klass) -> void
+    def match?: (untyped actual) -> bool
+    def describe: () -> String
+  end
+
+  class HashIncludingMatcher
+    @expected: Hash[untyped, untyped]
+
+    attr_reader expected: Hash[untyped, untyped]
+
+    def initialize: (untyped expected) -> void
+    def match?: (untyped actual) -> bool
+    def describe: () -> String
+  end
+
+  class PredicateMatcher
+    @description: String?
+    @predicate: untyped
+
+    def initialize: (String? description) { (untyped) -> untyped } -> void
+    def match?: (untyped actual) -> bool
+    def describe: () -> String
+  end
+
+  class CallPattern
+    @with_args: Array[untyped]?
+    @with_kwargs: untyped
+
+    attr_reader method_name: Symbol
+    attr_reader with_args: Array[untyped]?
+    attr_reader with_kwargs: untyped
+
+    def initialize: (method_name: Symbol, ?with_args: Array[untyped]?, ?with_kwargs: untyped) -> void
+    def matches?: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> bool
+    def describe: () -> String
+  end
+
+  module Matchers
+    ANYTHING: AnythingMatcher
+
+    def self.matcher_object?: (untyped value) -> bool
+    def self.value_matches?: (untyped expected, untyped actual) -> bool
+    def self.args_match?: (Array[untyped]? expected_args, Array[untyped] actual_args) -> bool
+    def self.kwargs_match?: (untyped expected_kwargs, Hash[untyped, untyped] actual_kwargs) -> bool
+    def self.format_value: (untyped value) -> String
+    def self.format_array: (Array[untyped] array) -> String
+    def self.format_hash: (Hash[untyped, untyped] hash) -> String
+    def self.format_call: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> String
+  end
+
+  class CallRecord
+    @args: Array[untyped]
+    @kwargs: Hash[untyped, untyped]
+    @return_value: untyped
+    @raised_error: Exception?
+
+    attr_reader method_name: Symbol
+    attr_reader args: Array[untyped]
+    attr_reader kwargs: Hash[untyped, untyped]
+    attr_reader return_value: untyped
+    attr_reader raised_error: Exception?
+
+    def initialize: (
+      method_name: Symbol,
+      args: Array[untyped],
+      kwargs: Hash[untyped, untyped],
+      ?return_value: untyped,
+      ?raised_error: Exception?
+    ) -> void
+    def matches?: (Symbol method_name, ?with: Array[untyped]?, ?kwargs: untyped) -> bool
+    def describe: () -> String
+  end
+
+  class StubRule
+    @pattern: CallPattern
+    @returns: untyped
+    @sequence: Array[untyped]?
+    @raises: untyped
+    @handler: untyped
+
+    attr_reader pattern: CallPattern
+
+    def initialize: (
+      pattern: CallPattern,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped,
+      ?handler: untyped
+    ) -> void
+    def method_name: () -> Symbol
+    def matches?: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> bool
+    def execute: (Array[untyped] args, Hash[untyped, untyped] kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def describe: () -> String
+
+    private
+
+    def normalize_sequence: (Array[untyped]? raw) -> Array[untyped]?
+    def next_sequence_value: (Integer index) -> untyped
+    def invoke_handler: (Array[untyped] args, Hash[untyped, untyped] kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def raise_configured_error: () -> bot
+  end
+
+  class Expectation
+    @pattern: CallPattern
+    @exact: Integer?
+    @min: Integer?
+    @max: Integer?
+
+    attr_reader pattern: CallPattern
+
+    def initialize: (
+      pattern: CallPattern,
+      ?times: Integer?,
+      ?at_least: Integer?,
+      ?at_most: Integer?,
+      ?never: bool
+    ) -> void
+    def method_name: () -> Symbol
+    def describe_call: () -> String
+    def failure_message: (Array[untyped] calls) -> String?
+
+    private
+
+    def validate_option_combinations: (Integer? times, Integer? at_least, Integer? at_most, bool never) -> nil
+    def validate_never_option: (Integer? times, Integer? at_least, Integer? at_most) -> nil
+    def validate_times_option: (Integer? at_least, Integer? at_most) -> nil
+    def resolve_exact: (Integer? times, bool never) -> Integer?
+    def resolve_min: (Integer? times, Integer? at_least, Integer? at_most, bool never) -> Integer?
+    def validate_non_negative: (String label, untyped value) -> Integer
+    def validate_bounds: () -> nil
+    def count_matching: (Array[untyped] calls) -> Integer
+    def satisfied?: (Integer matched) -> bool
+    def describe_count: () -> String
+    def describe_bounded_count: () -> String
+    def pluralize_time: (Integer? count) -> String
+  end
+
+  class Interface
+    @method_names: Array[Symbol]
+
+    attr_reader method_names: Array[Symbol]
+
+    def initialize: (Array[Symbol | String] method_names) -> void
+    def allows?: (Symbol | String method_name) -> bool
+    def check_method!: (Symbol | String method_name, String label) -> Symbol
+    def verify_target!: (untyped target, String label) -> nil
+    def double: (?String name) -> Double
+    def spy: (untyped target, ?name: String?) -> Spy
+
+    private
+
+    def normalize_names: (Array[Symbol | String] raw) -> Array[Symbol]
+  end
+
+  class MockState
+    @interface: Interface?
+
+    attr_reader label: String
+    attr_reader interface: Interface?
+
+    def initialize: (String label, ?interface: Interface?) -> void
+    def validate_method!: (Symbol | String method_name) -> Symbol
+    def add_stub: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped
+    ) ?{ (*untyped) -> untyped } -> StubRule
+    def add_expectation: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?times: Integer?,
+      ?at_least: Integer?,
+      ?at_most: Integer?,
+      ?never: bool
+    ) -> Expectation
+    def find_stub: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> StubRule?
+    def record_call: (
+      Symbol method_name,
+      Array[untyped] args,
+      Hash[untyped, untyped] kwargs,
+      ?return_value: untyped,
+      ?raised_error: Exception?
+    ) -> CallRecord
+    def execute_and_record: (Symbol sym, Array[untyped] args, Hash[untyped, untyped] kwargs) { () -> untyped } -> untyped
+    def calls: (?Symbol | String | nil method_name) -> Array[CallRecord]
+    def received?: (Symbol | String method_name, ?with: Array[untyped]?, ?kwargs: untyped, ?times: Integer?) -> bool
+    def knows_method?: (Symbol | String method_name) -> bool
+    def verify!: () -> bool
+    def reset!: () -> nil
+    def format_unexpected_call: (Symbol method_name, Array[untyped] args, Hash[untyped, untyped] kwargs) -> String
+
+    private
+
+    def build_pattern: (Symbol | String method_name, untyped with, untyped kwargs) -> CallPattern
+    def validate_interface: (Interface? iface) -> Interface?
+    def normalize_method_name: (Symbol | String raw) -> Symbol
+    def validate_with_args: (untyped with) -> nil
+    def validate_with_kwargs: (untyped kwargs) -> nil
+    def count_received: (Symbol sym, Array[untyped]? with, untyped kwargs) -> Integer
+    def stubbed_or_expected?: (Symbol sym) -> bool
+    def collect_failures: () -> Array[String]
+    def format_verification_failure: (Array[String] failures) -> String
+    def append_actual_calls: (Array[String] lines) -> nil
+    def append_registered_stubs: (Array[String] lines) -> nil
+  end
+
+  class Double
+    @state: MockState
+
+    attr_reader double_name: String
+
+    def initialize: (?String label, ?interface: Interface?) -> void
+    def stub: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped
+    ) ?{ (*untyped) -> untyped } -> self
+    def expect: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped,
+      ?times: Integer?,
+      ?at_least: Integer?,
+      ?at_most: Integer?,
+      ?never: bool
+    ) ?{ (*untyped) -> untyped } -> self
+    def calls: (?Symbol | String | nil method_name) -> Array[CallRecord]
+    def received?: (Symbol | String method_name, ?with: Array[untyped]?, ?kwargs: untyped, ?times: Integer?) -> bool
+    def verify!: () -> bool
+    def reset!: () -> self
+    def __spin_mock_invoke__: (Symbol | String method_name, ?Array[untyped] args, ?Hash[untyped, untyped] kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def method_missing: (Symbol method_name, *untyped args, **untyped kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def respond_to_missing?: (Symbol method_name, ?bool _include_private) -> bool
+    def inspect: () -> String
+  end
+
+  class Spy
+    @target: untyped
+    @state: MockState
+
+    def initialize: (untyped target, ?name: String?, ?interface: Interface?) -> void
+    def __spin_mock_target__: () -> untyped
+    def stub: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped
+    ) ?{ (*untyped) -> untyped } -> self
+    def expect: (
+      Symbol | String method_name,
+      ?with: Array[untyped]?,
+      ?kwargs: untyped,
+      ?returns: untyped,
+      ?returns_sequence: Array[untyped]?,
+      ?raises: untyped,
+      ?times: Integer?,
+      ?at_least: Integer?,
+      ?at_most: Integer?,
+      ?never: bool
+    ) ?{ (*untyped) -> untyped } -> self
+    def calls: (?Symbol | String | nil method_name) -> Array[CallRecord]
+    def received?: (Symbol | String method_name, ?with: Array[untyped]?, ?kwargs: untyped, ?times: Integer?) -> bool
+    def verify!: () -> bool
+    def reset!: () -> self
+    def __spin_mock_invoke__: (Symbol | String method_name, ?Array[untyped] args, ?Hash[untyped, untyped] kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def method_missing: (Symbol method_name, *untyped args, **untyped kwargs) ?{ (*untyped) -> untyped } -> untyped
+    def respond_to_missing?: (Symbol method_name, ?bool include_private) -> bool
+    def inspect: () -> String
+
+    private
+
+    def invoke_target: (Symbol sym, Array[untyped] args, Hash[untyped, untyped] kwargs) ?{ (*untyped) -> untyped } -> untyped
+  end
 end

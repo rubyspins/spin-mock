@@ -1,9 +1,49 @@
 version=0.1.0
-init_count=1
-ascii=RUBY!
-trimmed=SPINEL!
-unicode=ルビー RUBY!
-tags=ruby · ルビー · native
-empty_tags=
-blank_error=name must not be blank
-nil_error=name must be a non-empty String
+signup_res=ok
+verify_ok=true
+received_exact=true
+received_wrong=false
+received_times_1=true
+calls_count=1
+call_desc=deliver("a@example.com")
+after_reset_calls=0
+after_reset_verify=true
+clock_now=2026-12-30
+clock_add=7
+clock_tags=ruby,spinel
+clock_nothing=nil
+clock_seq=10,20,30,30
+clock_fail_inst=RuntimeError: boom
+clock_fail_cls=ArgumentError: ArgumentError
+fail_recorded=boom
+domain_name=Alice double_name=user
+match_generic=generic
+match_admin=admin-ok
+match_lambda=high
+match_satisfying=even
+match_unexpected=SpinMock::UnexpectedCallError: Unexpected call on Double(api): even_check(7)
+range_ok=true
+bad_verify=expected:true actual:true
+never_failed=true
+iface_calls=sent,pong
+iface_respond=true,false
+iface_bad_stub=SpinMock::InterfaceError: Double(verified) does not declare :typo (allowed: :deliver, :ping)
+iface_bad_call=SpinMock::InterfaceError: Double(verified) does not declare :typo (allowed: :deliver, :ping)
+static_res=ok verified=true
+spy_find=user:1:false
+spy_kw=user:2:true
+spy_block=11
+spy_err=RuntimeError: db down
+spy_received=true,true
+spy_ret=user:1:false spy_exc=db down
+spy_partial=stubbed:99 spy_verify=true
+iface_spy=user:3:false
+iface_spy_bad_call=SpinMock::InterfaceError: Spy(RealRepo) does not declare :fail_hard (allowed: :find, :transform)
+iface_spy_incomplete=SpinMock::InterfaceError: Spy(IncompleteMailer) target IncompleteMailer does not respond to :ping
+guard_iface_empty=ArgumentError: interface requires at least one method name
+guard_times_neg=ArgumentError: times must be a non-negative Integer
+guard_bounds=ArgumentError: at_least (3) cannot exceed at_most (1)
+guard_never_times=ArgumentError: cannot combine never: true with times:
+guard_kind_of=ArgumentError: kind_of expects a Class or Module
+guard_hash_inc=ArgumentError: hash_including expects a Hash
+guard_seq_empty=ArgumentError: returns_sequence must be a non-empty Array
