@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The gem's files have no `# frozen_string_literal: true`: run Ruby with `--enable-frozen-string-literal` to freeze string literals, as Spinel does.
+
 ## 0.1.0
 
 - Initial release: explicit test doubles (`SpinMock::Double`), delegating spies (`SpinMock::Spy`), and contract interfaces (`SpinMock.interface`) for CRuby and Spinel (`mocha` and `minitest-mock` equivalent).
